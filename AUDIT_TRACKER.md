@@ -243,3 +243,9 @@ Do not mark stages 5 or 6 complete from CI alone: they require the owner's physi
 - [ ] Y4 performance (full-snapshot rewrite on each save) remains; acceptable at opening volume, plan differential writes later.
 - [ ] Customer-linked sales history/spend remains an optional enhancement.
 - [ ] Physical acceptance (printer, glyphs, scanner, Android/Windows device smoke tests) pending.
+
+## Re-audit and languages (2026-11-28)
+- [x] PR #29 `b57776d` (critical): SQLite reads omitted `timestampFormatVersion`, so every restart re-ran the legacy conversion and shifted stock, cash, register, purchase and reservation timestamps by −4 h; inactivity timeout was also lost. Settings now live in `app_meta.settings_json` (no schema change). Product-form stock edits are ledgered; payment/register messages clarified; open-table warning on register close; mixed Azerbaijani texts in Turkish UI fixed.
+- [x] PR #30: 8 UI languages (tr, az, en, ru, pl, zh, ar RTL, es) via runtime `Text` translation; persisted choice; animated logo opening screen. 114 tests, analyze clean, Android + Windows builds green.
+- [ ] Integrity-check findings and audit-log texts remain Turkish by design (stored data). Native Android launch screen (before Flutter starts) is still the default.
+- [ ] Owner review of translations by native speakers is recommended before staff use non-Turkish languages.
