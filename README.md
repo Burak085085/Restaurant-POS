@@ -63,3 +63,9 @@ The administrator PIN and PIN-protected cashier/kitchen staff credentials are st
   2. Dosyayı güvenli yerde (iki kopya) saklayın; base64'e çevirin: Windows PowerShell'de `[Convert]::ToBase64String([IO.File]::ReadAllBytes("upload-keystore.jks"))`.
   3. GitHub → Settings → Secrets and variables → Actions: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`restaurantpos`), `ANDROID_KEY_PASSWORD`.
   Secret'lar yoksa APK geçici hata ayıklama anahtarıyla imzalanır; böyle bir APK'dan imzalı sürüme geçişte uygulama bir kez kaldırılmalıdır. Bu yüzden önce yedek alın, sonra yedeği geri yükleyin.
+
+## Diller ve açılış ekranı
+
+- Arayüz dilleri: Türkçe (varsayılan), Azərbaycan dili, English, Русский, Polski, 中文, العربية (sağdan sola) ve Español. Dil, giriş ekranının sağ üstündeki dil düğmesinden veya Yönetim → Dil bölümünden seçilir ve cihazda hatırlanır.
+- Yalnızca ekranda görünen metinler çevrilir. Ürün adları, ödeme türü kodları, denetim kayıtları, CSV ve fişler Türkçe olarak saklanır/yazdırılır; böylece veriler dile göre değişmez. Fiş PDF'i Noto Sans ile Türkçe/Azerbaycanca karakterleri destekler; Çince/Arapça fiş yazdırma desteklenmez.
+- Açılışta logo karanlıktan büyüyerek gelir, kısa bir parlamadan sonra ekrana doğru yakınlaşıp uygulamayı açar (yaklaşık 2,6 sn). Ekrana dokunarak atlanabilir; işletim sisteminde animasyonlar kapalıysa gösterilmez.
