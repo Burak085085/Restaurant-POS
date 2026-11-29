@@ -70,7 +70,60 @@ class ReservationRecord {
     customerId: j['customerId']?.toString(), visitCounted: j['visitCounted'] == true);
 }
 
+class KitchenTicketLine {
+  const KitchenTicketLine(this.name, this.qty);
+  final String name;
+  final int qty;
+}
+
 class ReceiptPrinter {
+  /// Paper ticket for the kitchen: table number, time, staff and items in a
+  /// large font, without prices.
+  static Future<Uint8List> buildKitchenTicketPdf({required int tableId, required String staff,
+      required String time, required List<KitchenTicketLine> lines, bool reprint = false}) async {
+    final fontData = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
+    final font = pw.Font.ttf(fontData);
+    final document = pw.Document(theme: pw.ThemeData.withFont(base: font, bold: font));
+    document.addPage(pw.Page(
+      pageFormat: PdfPageFormat.roll80,
+      margin: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      build: (context) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Center(child: pw.Text('MUTFAK FİŞİ', style: const pw.TextStyle(fontSize: 14))),
+          if (reprint) pw.Center(child: pw.Text('TEKRAR BASKI', style: const pw.TextStyle(fontSize: 10))),
+          pw.SizedBox(height: 4),
+          pw.Center(child: pw.Text('MASA $tableId',
+            style: const pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold))),
+          pw.SizedBox(height: 4),
+          pw.Text('Saat: $time', style: const pw.TextStyle(fontSize: 10)),
+          pw.Text('Personel: $staff', style: const pw.TextStyle(fontSize: 10)),
+          pw.Divider(),
+          for (final line in lines)
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 3),
+              child: pw.Text('${line.qty} × ${line.name}', style: const pw.TextStyle(fontSize: 16)),
+            ),
+          pw.Divider(),
+          pw.Text('Toplam ürün: ${lines.fold<int>(0, (sum, line) => sum + line.qty)}',
+            style: const pw.TextStyle(fontSize: 10)),
+        ],
+      ),
+    ));
+    return document.save();
+  }
+
+  static Future<bool> printKitchenTicket({required int tableId, required String staff,
+      required String time, required List<KitchenTicketLine> lines, bool reprint = false}) async {
+    try {
+      final bytes = await buildKitchenTicketPdf(tableId: tableId, staff: staff, time: time,
+          lines: lines, reprint: reprint);
+      return await Printing.layoutPdf(onLayout: (_) async => bytes, name: 'mutfak-fisi-masa-$tableId');
+    } catch (_) {
+      return false;
+    }
+  }
+
   static String _money(int cents) {
     final absolute = cents.abs();
     final amount = '${absolute ~/ 100},${(absolute % 100).toString().padLeft(2, '0')} ₼';

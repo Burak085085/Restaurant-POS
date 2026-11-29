@@ -434,4 +434,15 @@ const Map<String, List<String>> kTranslations = {
   'Ürüne barkod ata': ['Məhsula barkod təyin et', 'Assign barcode to product', 'Привязать штрихкод', 'Przypisz kod do produktu', '为商品分配条码', 'ربط باركود بمنتج', 'Asignar código a producto'],
   'Ürün seç': ['Məhsul seç', 'Select product', 'Выберите товар', 'Wybierz produkt', '选择商品', 'اختر منتجًا', 'Elegir producto'],
   'Barkodu ürüne kaydet': ['Barkodu məhsula yaz', 'Save barcode to product', 'Сохранить штрихкод', 'Zapisz kod produktu', '保存条码到商品', 'حفظ الباركود للمنتج', 'Guardar código'],
+  // Kitchen bulk actions and kitchen ticket
+  'Tümü hazırlanıyor': ['Hamısı hazırlanır', 'All preparing', 'Все готовятся', 'Wszystko w przygotowaniu', '全部制作中', 'الكل قيد التحضير', 'Todo en preparación'],
+  'Tümü hazır': ['Hamısı hazırdır', 'All ready', 'Всё готово', 'Wszystko gotowe', '全部完成', 'الكل جاهز', 'Todo listo'],
+  'Tümü servis edildi': ['Hamısı təqdim edildi', 'All served', 'Всё подано', 'Wszystko podane', '全部已上菜', 'تم تقديم الكل', 'Todo servido'],
+  'Mutfak fişi yazdır': ['Mətbəx çekini çap et', 'Print kitchen ticket', 'Печать кухонного чека', 'Drukuj bon do kuchni', '打印厨房单', 'طباعة تذكرة المطبخ', 'Imprimir comanda'],
+  'Mutfak fişini tekrar yazdır': ['Mətbəx çekini yenidən çap et', 'Reprint kitchen ticket', 'Повторить кухонный чек', 'Drukuj bon ponownie', '重新打印厨房单', 'إعادة طباعة تذكرة المطبخ', 'Reimprimir comanda'],
+  'Mutfak fişi yazdırılmadı.': ['Mətbəx çeki çap edilmədi.', 'Kitchen ticket was not printed.', 'Кухонный чек не напечатан.', 'Bon nie został wydrukowany.', '厨房单未打印。', 'لم تُطبع تذكرة المطبخ.', 'La comanda no se imprimió.'],
+  'Mutfak fişi yazdırılmadı; ürünler mutfağa gönderilmedi.': ['Mətbəx çeki çap edilmədi; məhsullar mətbəxə göndərilmədi.', 'Kitchen ticket not printed; items were not sent to the kitchen.', 'Чек не напечатан; позиции не отправлены на кухню.', 'Bon nie wydrukowany; pozycji nie wysłano do kuchni.', '厨房单未打印，菜品未送厨房。', 'لم تُطبع التذكرة؛ لم تُرسل المنتجات إلى المطبخ.', 'Comanda no impresa; los productos no se enviaron a cocina.'],
+  'Mutfak fişi tekrar yazdırıldı.': ['Mətbəx çeki yenidən çap edildi.', 'Kitchen ticket reprinted.', 'Кухонный чек напечатан повторно.', 'Bon wydrukowano ponownie.', '厨房单已重新打印。', 'أُعيدت طباعة تذكرة المطبخ.', 'Comanda reimpresa.'],
+  'Mutfak fişi yazdırıldı ve ürünler mutfağa gönderildi.': ['Mətbəx çeki çap edildi və məhsullar mətbəxə göndərildi.', 'Kitchen ticket printed and items sent to the kitchen.', 'Чек напечатан, позиции отправлены на кухню.', 'Bon wydrukowany, pozycje wysłane do kuchni.', '厨房单已打印，菜品已送厨房。', 'طُبعت التذكرة وأُرسلت المنتجات إلى المطبخ.', 'Comanda impresa y productos enviados a cocina.'],
+  'Mutfak fişi yazdırıldı ancak sipariş güncellenemedi.': ['Mətbəx çeki çap edildi, amma sifariş yenilənmədi.', 'Kitchen ticket printed but the order could not be updated.', 'Чек напечатан, но заказ не обновлён.', 'Bon wydrukowany, ale nie zaktualizowano zamówienia.', '厨房单已打印，但订单未更新。', 'طُبعت التذكرة لكن تعذّر تحديث الطلب.', 'Comanda impresa pero el pedido no se actualizó.'],
 };

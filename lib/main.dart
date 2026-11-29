@@ -997,6 +997,24 @@ class Pos extends ChangeNotifier {
     else if (t.discountPercent ? t.discount > 99 : t.discount >= t.subtotal) { t.discount=0; t.discountPercent=false; t.discountReason=''; log('İndirim sıfırlandı','Masa ${t.id}: ara toplam değiştiği için indirim kaldırıldı'); }
     log('Sipariş', 'Masa ${t.id}: miktar değişti'); save(); return true;
   }
+  /// Lines for a paper kitchen ticket: new (unsent) lines, or for a reprint
+  /// every line still being prepared.
+  List<KitchenTicketLine> kitchenTicketLines(PosTable t) {
+    final unsent = t.items.where((line) => !line.sent).toList();
+    final lines = unsent.isNotEmpty ? unsent
+        : t.items.where((line) => line.sent && line.kitchen != KitchenState.served).toList();
+    return [for (final line in lines) KitchenTicketLine(line.name, line.qty)];
+  }
+  /// Called after the kitchen ticket was printed: new lines count as sent to
+  /// the kitchen (stock stays reserved and payment becomes possible).
+  bool kitchenTicketPrinted(PosTable t, {bool reprint = false}) {
+    if (!can('orders')) return false;
+    if (reprint) { log('Mutfak', 'Masa ${t.id}: mutfak fişi tekrar yazdırıldı'); save(); return true; }
+    if (!sendKitchen(t)) return false;
+    log('Mutfak', 'Masa ${t.id}: mutfak fişi yazdırıldı');
+    save();
+    return true;
+  }
   bool sendKitchen(PosTable t) {
     if (!can('orders') || !t.items.any((line) => !line.sent)) return false;
     for (final line in t.items.where((line) => !line.sent)) {
@@ -1092,14 +1110,15 @@ class Pos extends ChangeNotifier {
     return true;
   }
 
-  void setKitchen(PosTable t, KitchenState state) {
-    if (!can('kitchen') || !t.items.any((line) => line.sent && line.kitchen != KitchenState.served)) return;
+  bool setKitchen(PosTable t, KitchenState state) {
+    if (!can('kitchen') || !t.items.any((line) => line.sent && line.kitchen != KitchenState.served)) return false;
     for (final line in t.items.where((line) => line.sent && line.kitchen != KitchenState.served)) {
       line.kitchen = state;
     }
-    t.kitchen = state;
-    log('Mutfak', 'Masa ${t.id}: ${state.name}');
+    t.kitchen = tableKitchenState(t);
+    log('Mutfak', 'Masa ${t.id}: tüm ürünler → ${state.name}');
     save();
+    return true;
   }
   bool clearDiscount(PosTable t) { if (!can('discount') || t.discount==0) return false; t.discount=0; t.discountPercent=false; t.discountReason=''; log('İndirim kaldırıldı', 'Masa ${t.id}'); save(); return true; }
   bool setDiscount(PosTable t, int value, bool percent, String reason) {
@@ -1685,7 +1704,21 @@ Future<void> _cancelSentLine(BuildContext context,OrderLine line) async {
   if(context.mounted&&ok==true){final success=pos.cancelSentLine(t,line,int.tryParse(quantity.text)??0,reason.text,pin.text.trim());if(!success)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('İptal yapılamadı. Adedi, nedeni ve yönetici/kasiyer PIN kodunu kontrol edin.')));}
   quantity.dispose();reason.dispose();pin.dispose();
 }
-Widget _ticket()=>Container(color:Colors.white,child:Column(children:[Padding(padding:const EdgeInsets.all(12),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Sipariş',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),Text('Mutfak: ${kitchenLabel(t)}') ])),Expanded(child:ListView.builder(itemCount:t.items.length,itemBuilder:(c,i){final x=t.items[i];return ListTile(title:Text(x.name),subtitle:Text('${money(x.price)} × ${x.qty}'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:x.sent?'Gönderilmiş ürünü iptal et':'Adedi azalt',onPressed:!pos.can('orders')?null:()=>x.sent?_cancelSentLine(c,x):pos.qty(t,i,-1),icon:const Icon(Icons.remove)),IconButton(onPressed:pos.can('orders')?(){if(!pos.qty(t,i,1)){ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(x.sent?'Mutfağa gönderilen ürünün miktarı değiştirilemez. Yeni ürün satırı ekleyin.':'Stok yetersiz.')));}}:null,icon:const Icon(Icons.add))]));})),Padding(padding:const EdgeInsets.all(12),child:Column(children:[Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Ara toplam'),Text(money(t.subtotal))]),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('İndirim'),Text(money(t.subtotal-t.total))]),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('TOPLAM',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text(money(t.total),style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold))]),Wrap(spacing:8,children:[if(pos.can('discount')) OutlinedButton.icon(onPressed:t.items.isEmpty?null:()=>_discount(context),icon:const Icon(Icons.percent),label:const Text('İndirim')),if(t.discount>0&&pos.can('discount')) OutlinedButton(onPressed:()=>pos.clearDiscount(t),child:const Text('İndirimi kaldır')),OutlinedButton(onPressed:!t.items.any((item)=>!item.sent)||!pos.can('orders')?null:()=>pos.sendKitchen(t),child:Text(t.items.any((item)=>!item.sent)?'Mutfağa gönder':'Gönderilecek yeni ürün yok'))]),if(pos.can('register')) SizedBox(width:double.infinity,child:FilledButton(onPressed:t.items.isEmpty||t.items.any((item)=>!item.sent)?null:()=>_pay(context),child:Text(t.items.any((item)=>!item.sent)?'Önce mutfağa gönder':'Ödeme al')))]))]));
+Widget _ticket()=>Container(color:Colors.white,child:Column(children:[Padding(padding:const EdgeInsets.all(12),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Sipariş',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),Text('Mutfak: ${kitchenLabel(t)}') ])),Expanded(child:ListView.builder(itemCount:t.items.length,itemBuilder:(c,i){final x=t.items[i];return ListTile(title:Text(x.name),subtitle:Text('${money(x.price)} × ${x.qty}'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:x.sent?'Gönderilmiş ürünü iptal et':'Adedi azalt',onPressed:!pos.can('orders')?null:()=>x.sent?_cancelSentLine(c,x):pos.qty(t,i,-1),icon:const Icon(Icons.remove)),IconButton(onPressed:pos.can('orders')?(){if(!pos.qty(t,i,1)){ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(x.sent?'Mutfağa gönderilen ürünün miktarı değiştirilemez. Yeni ürün satırı ekleyin.':'Stok yetersiz.')));}}:null,icon:const Icon(Icons.add))]));})),Padding(padding:const EdgeInsets.all(12),child:Column(children:[Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Ara toplam'),Text(money(t.subtotal))]),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('İndirim'),Text(money(t.subtotal-t.total))]),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('TOPLAM',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text(money(t.total),style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold))]),Wrap(spacing:8,children:[if(pos.can('discount')) OutlinedButton.icon(onPressed:t.items.isEmpty?null:()=>_discount(context),icon:const Icon(Icons.percent),label:const Text('İndirim')),if(t.discount>0&&pos.can('discount')) OutlinedButton(onPressed:()=>pos.clearDiscount(t),child:const Text('İndirimi kaldır')),OutlinedButton(onPressed:!t.items.any((item)=>!item.sent)||!pos.can('orders')?null:()=>pos.sendKitchen(t),child:Text(t.items.any((item)=>!item.sent)?'Mutfağa gönder':'Gönderilecek yeni ürün yok')),if(pos.can('orders')) OutlinedButton.icon(onPressed:t.items.isEmpty?null:()=>_printKitchenTicket(context),icon:const Icon(Icons.receipt_long),label:Text(t.items.any((item)=>!item.sent)?'Mutfak fişi yazdır':'Mutfak fişini tekrar yazdır'))]),if(pos.can('register')) SizedBox(width:double.infinity,child:FilledButton(onPressed:t.items.isEmpty||t.items.any((item)=>!item.sent)?null:()=>_pay(context),child:Text(t.items.any((item)=>!item.sent)?'Önce mutfağa gönder':'Ödeme al')))]))]));
+Future<void> _printKitchenTicket(BuildContext context) async {
+  final reprint = !t.items.any((item) => !item.sent);
+  final lines = pos.kitchenTicketLines(t);
+  if (lines.isEmpty) return;
+  final printed = await ReceiptPrinter.printKitchenTicket(tableId: t.id, staff: pos.currentUser,
+      time: stamp(azWallTime(azNow())), lines: lines, reprint: reprint);
+  if (!context.mounted) return;
+  final message = !printed
+      ? (reprint ? 'Mutfak fişi yazdırılmadı.' : 'Mutfak fişi yazdırılmadı; ürünler mutfağa gönderilmedi.')
+      : pos.kitchenTicketPrinted(t, reprint: reprint)
+          ? (reprint ? 'Mutfak fişi tekrar yazdırıldı.' : 'Mutfak fişi yazdırıldı ve ürünler mutfağa gönderildi.')
+          : 'Mutfak fişi yazdırıldı ancak sipariş güncellenemedi.';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
 Future<void> _discount(BuildContext context)async{final value=TextEditingController(text:t.discountPercent?t.discount.toString():(t.discount/100).toStringAsFixed(2));final reason=TextEditingController(text:t.discountReason);bool percent=t.discountPercent;final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('İndirim tanımla'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:value,keyboardType:TextInputType.number,decoration:const InputDecoration(label: Text('İndirim tutarı / yüzde'))),SwitchListTile(title:const Text('Yüzde olarak uygula'),value:percent,onChanged:(v)=>set(()=>percent=v)),TextField(controller:reason,decoration:const InputDecoration(label: Text('İndirim nedeni')))]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Uygula'))])));if(!context.mounted)return;if(ok==true){final n=percent?int.tryParse(value.text):parseMoney(value.text);if(n==null||!pos.setDiscount(t,n,percent,reason.text)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('İndirim için geçerli bir tutar ve neden girin.')));}}}
 Future<void> _pay(BuildContext context) async {
   if (!pos.can('register')) {
@@ -1863,6 +1896,23 @@ class KitchenPage extends StatelessWidget {
                         children: [
                           Text('Masa ${table.id} · ${activeLines.length} ürün bekliyor',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                          const SizedBox(height: 8),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            FilledButton.tonalIcon(
+                              onPressed: activeLines.every((line) => line.kitchen == KitchenState.preparing) ? null
+                                  : () => pos.setKitchen(table, KitchenState.preparing),
+                              icon: const Icon(Icons.local_fire_department),
+                              label: const Text('Tümü hazırlanıyor')),
+                            FilledButton.tonalIcon(
+                              onPressed: activeLines.every((line) => line.kitchen == KitchenState.ready) ? null
+                                  : () => pos.setKitchen(table, KitchenState.ready),
+                              icon: const Icon(Icons.check_circle),
+                              label: const Text('Tümü hazır')),
+                            OutlinedButton.icon(
+                              onPressed: () => pos.setKitchen(table, KitchenState.served),
+                              icon: const Icon(Icons.room_service),
+                              label: const Text('Tümü servis edildi')),
+                          ]),
                           const Divider(),
                           for (final line in activeLines)
                             ListTile(
