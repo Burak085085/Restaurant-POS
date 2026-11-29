@@ -369,4 +369,25 @@ void main() {
       expect(table.items.single.sent, isTrue);
     });
   });
+
+  group('Staff editing', () {
+    test('role and PIN can be changed; waiter to cashier requires a PIN', () {
+      final pos = Pos(repository: MemoryStoreRepository());
+      expect(pos.addStaff('Elvin', 'Garson', null), isTrue);
+      final member = pos.staff.singleWhere((item) => item.name == 'Elvin');
+      expect(pos.updateStaff(member, 'Kasiyer', null), isFalse);
+      expect(pos.updateStaff(member, 'Kasiyer', '1234'), isFalse);
+      expect(pos.updateStaff(member, 'Kasiyer', '4826'), isTrue);
+      expect(member.role, 'Kasiyer');
+      expect(member.pinRequired, isTrue);
+      expect(member.verifyPin('4826'), isTrue);
+      expect(pos.updateStaff(member, 'Mutfak', ''), isTrue);
+      expect(member.verifyPin('4826'), isTrue);
+      expect(pos.loginAsStaff(member, pin: '4826'), isTrue);
+      expect(pos.isKitchenStaff, isTrue);
+      expect(pos.updateStaff(member, 'Garson', null), isFalse);
+      final admin = pos.staff.singleWhere((item) => item.name == 'Admin');
+      expect(pos.updateStaff(admin, 'Garson', null), isFalse);
+    });
+  });
 }

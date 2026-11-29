@@ -1228,9 +1228,7 @@ class Pos extends ChangeNotifier {
     if (!can('register') || t.items.isEmpty || t.items.any((line) => !line.sent)) return false;
     final total = t.total;
     if (payments.isEmpty || payments.any((part) => !part.isValid) || payments.fold(0, (sum, part) => sum + part.amount) != total) return false;
-    final register = activeRegister;
     final hasCashPayment = payments.any((part) => part.method == 'Nakit');
-    if (hasCashPayment && register == null) return false;
     final seller = (staffName ?? currentUser).trim();
     if (seller.isEmpty) return false;
     final sellerRecords = staff.where((member) => member.name == seller && member.active).toList();
@@ -1258,6 +1256,9 @@ class Pos extends ChangeNotifier {
       final ingredient = ingredients.where((item) => item.id == entry.key);
       if (ingredient.isEmpty || ingredient.first.stock < entry.value) return false;
     }
+    // All checks passed: a cash sale opens the register automatically if needed.
+    final register = hasCashPayment ? _ensureRegisterForCash() : activeRegister;
+    if (hasCashPayment && register == null) return false;
 
     final now = azNow();
     for (final entry in productNeeds.entries) {
@@ -1318,6 +1319,19 @@ class Pos extends ChangeNotifier {
   int expectedRegisterCash(RegisterSession session) =>
       session.openingCash + cashSalesForSession(session.id) +
       cashMovementsForSession(session.id);
+  /// Opens a register shift automatically (opening cash 0) the first time a
+  /// cash payment or cash refund needs one, so staff never have to open the
+  /// register by hand before serving the first customer.
+  RegisterSession? _ensureRegisterForCash() {
+    final current = activeRegister;
+    if (current != null) return current;
+    if (!can('register')) return null;
+    final session = RegisterSession(id: nextRecordId(), openedAt: azNow().toIso8601String(),
+        openingCash: 0, note: 'Otomatik açıldı');
+    registerSessions.add(session);
+    log('Kasa açıldı', 'Otomatik · ilk nakit işlemi · Açılış nakdi: ${money(0)}');
+    return session;
+  }
   bool openRegister(int openingCash, {String note = ''}) {
     if (!can('register') || activeRegister != null || openingCash < 0) return false;
     final now = azNow();
@@ -1372,6 +1386,24 @@ class Pos extends ChangeNotifier {
       (requiresPin&&!validPin)) return false;
     staff.add(Staff(clean,role,pin:pin??'1234',pinRequired:requiresPin));
     log('Personel','Personel eklendi: $clean ($role)'); save(); return true;
+  }
+  /// Changes a staff member's role and/or PIN. A waiter becoming cashier or
+  /// kitchen staff must get a PIN at the same time.
+  bool updateStaff(Staff member, String role, String? newPin) {
+    if (!can('staff') || member.name == 'Admin' || !staff.contains(member) ||
+        !['Garson', 'Kasiyer', 'Mutfak'].contains(role)) return false;
+    final requiresPin = role != 'Garson';
+    final pin = newPin?.trim() ?? '';
+    if (pin.isNotEmpty && (pin.length != 4 || int.tryParse(pin) == null || pin == '1234')) return false;
+    if (requiresPin && !member.pinRequired && pin.isEmpty) return false;
+    final changedPin = requiresPin && pin.isNotEmpty;
+    member.role = role;
+    member.pinRequired = requiresPin;
+    if (changedPin) member.setPin(pin);
+    pinSecurity.remove('staff:${member.name}');
+    log('Personel', '${member.name}: görev $role${changedPin ? ' · PIN değiştirildi' : ''}');
+    save();
+    return true;
   }
   bool setStaffActive(Staff member,bool active) { if(!can('staff')||member.name=='Admin')return false; member.active=active; log('Personel','${member.name}: ${active?'aktif':'pasif'}'); save(); return true; }
   int get lowStock=>products.where((p)=>p.active&&p.stock<=p.lowAt).length;
@@ -1731,11 +1763,6 @@ Future<void> _pay(BuildContext context) async {
     builder: (_) => PaymentDialog(total: t.total, initialStaff: pos.currentUser),
   );
   if (!context.mounted || payment == null) return;
-  if (payment.payments.any((part) => part.method == 'Nakit') && pos.activeRegister == null) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Nakit ödeme için önce kasa vardiyasını açın. Sipariş korunmuştur.')));
-    return;
-  }
   if (pos.checkout(t, payment.payments, staffName: payment.staffName, staffPin: payment.staffPin)) {
     Navigator.pop(context);
   } else {
@@ -2399,24 +2426,60 @@ Widget _metric(String title,String value)=>SizedBox(width:160,child:Card(child:P
 
 class StaffManagerPage extends StatefulWidget { const StaffManagerPage({super.key}); @override State<StaffManagerPage> createState()=>_StaffManagerPageState(); }
 class _StaffManagerPageState extends State<StaffManagerPage>{
+  // Dialog text controllers are not disposed right after the dialog closes:
+  // the closing animation still uses them. They are released with the page.
   Future<void> _add() async {
     final name=TextEditingController(),pin=TextEditingController(),confirm=TextEditingController(); String role='Garson';
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,set)=>AlertDialog(title:const Text('Personel ekle'),content:Column(mainAxisSize:MainAxisSize.min,children:[
-      TextField(controller:name,decoration:const InputDecoration(label: Text('Ad soyad'))),
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,set)=>AlertDialog(title:const Text('Personel ekle'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:name,autofocus:true,decoration:const InputDecoration(label: Text('Ad soyad'))),
+      const SizedBox(height:8),
       DropdownButtonFormField<String>(initialValue:role,decoration:const InputDecoration(label: Text('Görev')),items:const ['Garson','Kasiyer','Mutfak'].map((r)=>DropdownMenuItem(value:r,child:Text(r))).toList(),onChanged:(v)=>set(()=>role=v??'Garson')),
       if(role!='Garson') TextField(controller:pin,keyboardType:TextInputType.number,obscureText:true,maxLength:4,decoration:const InputDecoration(label: Text('Personel PIN (4 rakam)'))),
       if(role!='Garson') TextField(controller:confirm,keyboardType:TextInputType.number,obscureText:true,maxLength:4,decoration:const InputDecoration(label: Text('PIN tekrar'))),
-      if(role=='Garson') const Text('Garson hesabı PIN olmadan açılır. Yalnızca masalara sipariş ekleyebilir.'),
-    ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Ekle'))])));
+      const SizedBox(height:8),
+      Text(_roleHelp(role)),
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Ekle'))])));
+    if(ok!=true||!mounted)return;
     final pinValid=role=='Garson'||(pin.text.trim()==confirm.text.trim());
-    if(ok==true&&(!pinValid||!pos.addStaff(name.text,role,role=='Garson'?null:pin.text.trim()))&&mounted)
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Ad benzersiz olmalı; PIN eşleşmeli ve 1234 dışında 4 rakam olmalı.')));
-    name.dispose();pin.dispose();confirm.dispose();
+    final added=pinValid&&pos.addStaff(name.text,role,role=='Garson'?null:pin.text.trim());
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(added
+      ? 'Personel eklendi. Giriş ekranında "Personel" düğmesiyle giriş yapabilir.'
+      : 'Ad benzersiz olmalı; PIN eşleşmeli ve 1234 dışında 4 rakam olmalı.')));
   }
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:pos,builder:(context,_)=>Scaffold(appBar:AppBar(title:const Text('Personel listesi'),actions:[IconButton(onPressed:_add,icon:const Icon(Icons.person_add))]),body:ListView(children:[
-    for(final member in pos.staff.where((x)=>x.name!='Admin'))ListTile(title:Text(member.name),subtitle:Text(member.role),trailing:Switch(value:member.active,onChanged:(v)=>pos.setStaffActive(member,v))),
-    if(pos.staff.length==1)const ListTile(title:Text('Henüz personel eklenmedi.')),
-  ])));
+  static String _roleHelp(String role)=>switch(role){
+    'Kasiyer'=>'Kasiyer sipariş alır, ödeme alır ve kasayı yönetir. Kendi PIN kodu ile giriş yapar.',
+    'Mutfak'=>'Mutfak personeli yalnızca mutfak ekranını görür ve ürün durumlarını değiştirir. Kendi PIN kodu ile giriş yapar.',
+    _=>'Garson hesabı PIN olmadan açılır. Yalnızca masalara sipariş ekleyebilir.',
+  };
+  Future<void> _edit(Staff member) async {
+    final pin=TextEditingController(),confirm=TextEditingController(); String role=member.role;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,set)=>AlertDialog(title:Text(member.name),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      DropdownButtonFormField<String>(initialValue:role,decoration:const InputDecoration(label: Text('Görev')),items:const ['Garson','Kasiyer','Mutfak'].map((r)=>DropdownMenuItem(value:r,child:Text(r))).toList(),onChanged:(v)=>set(()=>role=v??role)),
+      if(role!='Garson') TextField(controller:pin,keyboardType:TextInputType.number,obscureText:true,maxLength:4,decoration:const InputDecoration(label: Text('Yeni PIN (değiştirmeyecekseniz boş bırakın)'))),
+      if(role!='Garson') TextField(controller:confirm,keyboardType:TextInputType.number,obscureText:true,maxLength:4,decoration:const InputDecoration(label: Text('PIN tekrar'))),
+      const SizedBox(height:8),
+      Text(_roleHelp(role)),
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaydet'))])));
+    if(ok!=true||!mounted)return;
+    final saved=pin.text.trim()==confirm.text.trim()&&pos.updateStaff(member,role,role=='Garson'?null:pin.text.trim());
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(saved
+      ? 'Personel bilgileri güncellendi.'
+      : 'Güncellenemedi. Garsondan kasiyer veya mutfağa geçerken yeni PIN gerekir; PIN 1234 dışında 4 rakam olmalı ve eşleşmelidir.')));
+  }
+  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:pos,builder:(context,_)=>Scaffold(
+    appBar:AppBar(title:const Text('Personel listesi'),actions:[IconButton(tooltip:tr('Personel ekle'),onPressed:_add,icon:const Icon(Icons.person_add))]),
+    floatingActionButton:FloatingActionButton.extended(onPressed:_add,icon:const Icon(Icons.person_add),label:const Text('Personel ekle')),
+    body:ListView(padding:const EdgeInsets.only(bottom:88),children:[
+      const Card(margin:EdgeInsets.all(12),child:ListTile(leading:Icon(Icons.info_outline),title:Text('Personel nasıl giriş yapar?'),
+        subtitle:Text('Giriş ekranında "Personel" düğmesine basıp adını seçer. Garson PIN olmadan, kasiyer ve mutfak kendi PIN kodu ile girer. Yönetici ekranına dönmek için sağ üstteki "Oturumu kapat" düğmesini kullanın.'))),
+      for(final member in pos.staff.where((x)=>x.name!='Admin'))ListTile(
+        leading:CircleAvatar(child:Text(member.name.isEmpty?'?':member.name.substring(0,1).toUpperCase())),
+        title:Text(member.name),
+        subtitle:Text('${member.role} · ${member.pinRequired?'PIN ile giriş':'PIN olmadan giriş'} · ${member.active?'Aktif':'Pasif'}'),
+        onTap:()=>_edit(member),
+        trailing:Switch(value:member.active,onChanged:(v)=>pos.setStaffActive(member,v))),
+      if(pos.staff.length==1)const ListTile(title:Text('Henüz personel eklenmedi.'),subtitle:Text('Sağ alttaki "Personel ekle" düğmesine basın.')),
+    ]))));
 }
 
 class AdminPage extends StatelessWidget {
@@ -2881,12 +2944,16 @@ class RegisterPage extends StatelessWidget {
     return value;
   }
 
+  static String _displayDate(DateTime wall) =>
+      '${wall.day.toString().padLeft(2, '0')}.${wall.month.toString().padLeft(2, '0')}.${wall.year}';
+  static Widget _registerRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(children: [Expanded(child: Text(label)), Text(value, style: const TextStyle(fontWeight: FontWeight.w600))]),
+  );
   Future<void> _open(BuildContext context) async {
     final amount = await _amountDialog(context, 'Kasayı aç', label: 'Açılış nakdi (₼)', allowZero: true);
     if (!context.mounted || amount == null) return;
-    final note = await _noteDialog(context, 'Açılış notu');
-    if (!context.mounted || note == null) return;
-    final success = pos.openRegister(amount, note: note);
+    final success = pos.openRegister(amount);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(success ? 'Kasa açıldı.' : 'Kasa açılamadı.')));
   }
@@ -2933,20 +3000,36 @@ class RegisterPage extends StatelessWidget {
     builder: (context, _) {
       final session = pos.activeRegister;
       final sessions = pos.registerSessions.reversed.toList();
+      final today = dayKey(azWallTime(azNow()));
+      final todaySales = pos.sales.where((sale) => sale.date == today).toList();
+      int paid(String method) => todaySales.fold(0, (sum, sale) => sum +
+          sale.payments.where((part) => part.method == method).fold(0, (value, part) => value + part.amount));
+      final refunds = -todaySales.where((sale) => sale.isRefund).fold(0, (sum, sale) => sum + sale.total);
       return Scaffold(
         appBar: AppBar(title: const Text('Kasa ve vardiya yönetimi')),
         body: ListView(padding: const EdgeInsets.all(12), children: [
+          Card(color: Colors.green.shade50, child: Padding(padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Bugün · ${_displayDate(azWallTime(azNow()))}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              const SizedBox(height: 8),
+              _registerRow('Satış adedi', '${todaySales.where((sale) => !sale.isRefund).length}'),
+              _registerRow('Bugünkü ciro', money(todaySales.fold(0, (sum, sale) => sum + sale.total))),
+              _registerRow('Nakit', money(paid('Nakit'))),
+              _registerRow('Kart', money(paid('Kart'))),
+              if (refunds > 0) _registerRow('İade', money(refunds)),
+              if (session != null) _registerRow('Kasada olması gereken nakit', money(pos.expectedRegisterCash(session))),
+            ]))),
           Card(child: Padding(padding: const EdgeInsets.all(16),
             child: session == null
               ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Açık kasa vardiyası yok.',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  const Text('Kasa ilk nakit satışta otomatik açılır.',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   const SizedBox(height: 8),
-                  const Text('Yeni vardiya açarken kasadaki başlangıç nakit tutarını girin.'),
+                  const Text('Kasada başlangıçta para varsa isterseniz tutarı girerek şimdi açabilirsiniz.'),
                   const SizedBox(height: 12),
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     onPressed: pos.can('register') ? () => _open(context) : null,
-                    icon: const Icon(Icons.lock_open), label: const Text('Kasayı aç')),
+                    icon: const Icon(Icons.lock_open), label: const Text('Başlangıç nakdiyle aç')),
                 ])
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('KASA AÇIK',
