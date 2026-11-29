@@ -206,9 +206,9 @@ void main() {
     expect(store.sendKitchen(table), isTrue);
     final cash = PaymentPart('Nakit', 300, tendered: 500);
     expect(cash.change, 200);
-    expect(store.checkout(table, [cash]), isFalse);
-    expect(store.openRegister(1000), isTrue);
+    // The register opens automatically with the first cash payment.
     expect(store.checkout(table, [cash]), isTrue);
+    expect(store.activeRegister, isNotNull);
     expect(product.stock, 1);
     expect(table.items, isEmpty);
   });
@@ -652,28 +652,45 @@ void main() {
     expect(parseMoney('NaN'), isNull);
     expect(parseMoney('Infinity'), isNull);
   });
-  test('cash and mixed payments require an open register while card-only does not', () {
+  test('first cash payment opens the register automatically; card-only does not', () {
     final store = Pos(repository: MemoryStoreRepository());
     final product = Product('register-guard', 'Test', 'Test item', 300, stock: 5);
     store.products = [product];
 
+    final cardTable = store.tables[2];
+    expect(store.add(cardTable, product), isTrue);
+    expect(store.sendKitchen(cardTable), isTrue);
+    expect(store.checkout(cardTable, [PaymentPart('Kart', 300)]), isTrue);
+    expect(store.sales.single.registerSessionId, isNull);
+    expect(store.activeRegister, isNull);
+
     final cashTable = store.tables[0];
     expect(store.add(cashTable, product), isTrue);
     expect(store.sendKitchen(cashTable), isTrue);
-    expect(store.checkout(cashTable, [PaymentPart('Nakit', 300)]), isFalse);
-    expect(cashTable.items, hasLength(1));
+    expect(store.checkout(cashTable, [PaymentPart('Nakit', 300, tendered: 500)]), isTrue);
+    final session = store.activeRegister!;
+    expect(session.openingCash, 0);
+    expect(session.note, 'Otomatik açıldı');
+    expect(store.sales.last.registerSessionId, session.id);
+    expect(store.expectedRegisterCash(session), 300);
 
     final mixedTable = store.tables[1];
     expect(store.add(mixedTable, product), isTrue);
     expect(store.sendKitchen(mixedTable), isTrue);
-    expect(store.checkout(mixedTable, [
-      PaymentPart('Nakit', 100),
-      PaymentPart('Kart', 200),
-    ]), isFalse);
-    expect(mixedTable.items, hasLength(1));
+    expect(store.checkout(mixedTable, [PaymentPart('Nakit', 100), PaymentPart('Kart', 200)]), isTrue);
+    expect(store.registerSessions, hasLength(1));
+    expect(store.expectedRegisterCash(session), 400);
+  });
 
-    expect(store.checkout(cashTable, [PaymentPart('Kart', 300)]), isTrue);
-    expect(store.sales.single.registerSessionId, isNull);
+  test('a failed cash checkout does not open the register', () {
+    final store = Pos(repository: MemoryStoreRepository());
+    final product = Product('register-fail', 'Test', 'Test item', 300, stock: 5);
+    store.products = [product];
+    final table = store.tables[0];
+    expect(store.add(table, product), isTrue);
+    expect(store.sendKitchen(table), isTrue);
+    expect(store.checkout(table, [PaymentPart('Nakit', 200)]), isFalse);
+    expect(store.activeRegister, isNull);
   });
 
   test('checkout rejects invalid tender and unsupported payment methods', () {
