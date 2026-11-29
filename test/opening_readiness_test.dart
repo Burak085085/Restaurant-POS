@@ -311,4 +311,62 @@ void main() {
       expect(await pos.integrityCheck(), isEmpty);
     });
   });
+
+  group('Kitchen bulk status and kitchen ticket', () {
+    test('all items of a table change status together', () {
+      final pos = Pos(repository: MemoryStoreRepository());
+      final table = pos.tables.last;
+      expect(pos.add(table, pos.products[0]), isTrue);
+      expect(pos.add(table, pos.products[1]), isTrue);
+      expect(pos.sendKitchen(table), isTrue);
+      expect(pos.setKitchen(table, KitchenState.preparing), isTrue);
+      expect(table.items.every((line) => line.kitchen == KitchenState.preparing), isTrue);
+      expect(table.kitchen, KitchenState.preparing);
+      expect(pos.setKitchenLine(table, table.items.first, KitchenState.ready), isTrue);
+      expect(table.kitchen, KitchenState.preparing);
+      expect(pos.setKitchen(table, KitchenState.ready), isTrue);
+      expect(table.kitchen, KitchenState.ready);
+      expect(pos.setKitchen(table, KitchenState.served), isTrue);
+      expect(table.kitchen, KitchenState.served);
+      expect(pos.setKitchen(table, KitchenState.ready), isFalse);
+    });
+
+    test('printing a kitchen ticket sends new items; reprint lists open items', () async {
+      final pos = Pos(repository: MemoryStoreRepository());
+      final table = pos.tables.last;
+      expect(pos.add(table, pos.products[0]), isTrue);
+      expect(pos.add(table, pos.products[0]), isTrue);
+      expect(pos.add(table, pos.products[2]), isTrue);
+      final lines = pos.kitchenTicketLines(table);
+      expect(lines.map((line) => line.qty).fold<int>(0, (a, b) => a + b), 3);
+      expect(pos.kitchenTicketPrinted(table), isTrue);
+      expect(table.items.every((line) => line.sent && line.kitchen == KitchenState.queued), isTrue);
+      expect(pos.audit.any((entry) => entry.detail.contains('mutfak fişi yazdırıldı')), isTrue);
+
+      final again = pos.kitchenTicketLines(table);
+      expect(again.length, table.items.length);
+      expect(pos.kitchenTicketPrinted(table, reprint: true), isTrue);
+      expect(pos.checkout(table, [PaymentPart('Kart', table.total)]), isTrue);
+
+      final bytes = await ReceiptPrinter.buildKitchenTicketPdf(tableId: 20, staff: 'Ali',
+          time: '29.11.2026 15:40', lines: const [KitchenTicketLine('Tavuk dürüm ə ş ğ', 2)]);
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+    });
+
+    test('a waiter can print a kitchen ticket but the kitchen role cannot', () {
+      final pos = Pos(repository: MemoryStoreRepository());
+      expect(pos.addStaff('Murad', 'Garson', null), isTrue);
+      expect(pos.addStaff('Aynur', 'Mutfak', '5729'), isTrue);
+      final table = pos.tables.first;
+      expect(pos.add(table, pos.products[0]), isTrue);
+      final cook = pos.staff.singleWhere((member) => member.name == 'Aynur');
+      expect(pos.loginAsStaff(cook, pin: '5729'), isTrue);
+      expect(pos.kitchenTicketPrinted(table), isFalse);
+      expect(table.items.single.sent, isFalse);
+      final waiter = pos.staff.singleWhere((member) => member.name == 'Murad');
+      expect(pos.loginAsStaff(waiter), isTrue);
+      expect(pos.kitchenTicketPrinted(table), isTrue);
+      expect(table.items.single.sent, isTrue);
+    });
+  });
 }
