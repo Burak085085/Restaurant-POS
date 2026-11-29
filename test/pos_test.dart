@@ -206,9 +206,9 @@ void main() {
     expect(store.sendKitchen(table), isTrue);
     final cash = PaymentPart('Nakit', 300, tendered: 500);
     expect(cash.change, 200);
-    expect(store.checkout(table, [cash]), isFalse);
-    expect(store.openRegister(1000), isTrue);
+    // The register opens automatically with the first cash payment.
     expect(store.checkout(table, [cash]), isTrue);
+    expect(store.activeRegister, isNotNull);
     expect(product.stock, 1);
     expect(table.items, isEmpty);
   });
