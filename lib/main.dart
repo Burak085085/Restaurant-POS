@@ -2479,7 +2479,7 @@ class _StaffManagerPageState extends State<StaffManagerPage>{
         onTap:()=>_edit(member),
         trailing:Switch(value:member.active,onChanged:(v)=>pos.setStaffActive(member,v))),
       if(pos.staff.length==1)const ListTile(title:Text('Henüz personel eklenmedi.'),subtitle:Text('Sağ alttaki "Personel ekle" düğmesine basın.')),
-    ]))));
+    ])));
 }
 
 class AdminPage extends StatelessWidget {
